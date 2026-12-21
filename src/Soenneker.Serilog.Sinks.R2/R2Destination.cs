@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Linq;
 using System.Text;
 
 namespace Soenneker.Serilog.Sinks.R2;
@@ -26,19 +25,29 @@ internal sealed class R2Destination
         if (Encoding.UTF8.GetByteCount(prefix) + 55 > 1024)
             throw new ArgumentException("The resulting R2 key exceeds 1,024 UTF-8 bytes.", nameof(prefix));
 
-        foreach (string segment in prefix.Split('/'))
-            ValidateSegment(segment, nameof(prefix));
+        foreach (Range segment in prefix.AsSpan().Split('/'))
+            ValidateSegment(prefix.AsSpan()[segment], nameof(prefix));
     }
 
     internal string NewKey(DateTimeOffset firstTimestamp)
     {
-        string date = firstTimestamp.UtcDateTime.ToString("yyyy'/'MM'/'dd", CultureInfo.InvariantCulture);
-        return $"{_prefix}{date}/{Guid.NewGuid()}.ndjson";
+        return string.Create(CultureInfo.InvariantCulture, $"{_prefix}{firstTimestamp.UtcDateTime:yyyy'/'MM'/'dd}/{Guid.NewGuid()}.ndjson");
     }
 
-    private static void ValidateSegment(string value, string parameter)
+    private static void ValidateSegment(ReadOnlySpan<char> value, string parameter)
     {
-        if (string.IsNullOrWhiteSpace(value) || value is "." or ".." || value.Contains('/') || value.Contains('\\') || value.Any(char.IsControl))
+        if (value.IsWhiteSpace() || value is "." or ".." || value.ContainsAny('/', '\\') || HasControlCharacter(value))
             throw new ArgumentException("Expected a nonempty path segment without separators, dot traversal, or control characters.", parameter);
+    }
+
+    private static bool HasControlCharacter(ReadOnlySpan<char> value)
+    {
+        foreach (char c in value)
+        {
+            if (char.IsControl(c))
+                return true;
+        }
+
+        return false;
     }
 }
